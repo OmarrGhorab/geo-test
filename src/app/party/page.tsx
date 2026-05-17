@@ -30,6 +30,7 @@ function PartyPageContent() {
   const searchParams = useSearchParams();
   const [currentImageId, setCurrentImageId] = useState<string | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
+  const [showInterstitial, setShowInterstitial] = useState(false);
 
   // Handle URL sync - check for room code in URL and auto-join
   useEffect(() => {
@@ -63,6 +64,14 @@ function PartyPageContent() {
       setCurrentImageId(me.imageId);
     }
   }, [phase, me?.imageId]);
+
+  useEffect(() => {
+    if (phase === 'LOADING') {
+      setShowInterstitial(true);
+      const t = setTimeout(() => setShowInterstitial(false), 1500);
+      return () => clearTimeout(t);
+    }
+  }, [phase, currentRound]);
 
   if (!roomCode) return null;
 
@@ -104,6 +113,14 @@ function PartyPageContent() {
           <p className="mt-2 text-white/40 text-sm font-bold uppercase tracking-wider">
             Round {currentRound}
           </p>
+        </div>
+      )}
+      {showInterstitial && (
+        <div className="absolute inset-0 z-[60] bg-black/75 flex items-center justify-center animate-fade-in">
+          <div className="text-center">
+            <p className="text-white/50 text-xs uppercase tracking-[0.2em]">Investigation Briefing</p>
+            <h3 className="text-white text-4xl font-black mt-2">Round {currentRound} of {usePartyStore.getState().totalRounds}</h3>
+          </div>
         </div>
       )}
     </main>

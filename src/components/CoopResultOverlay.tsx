@@ -1,9 +1,11 @@
-'use client';
+﻿'use client';
 
 import { usePartyStore } from '@/store/partyStore';
-import { Trophy, ArrowRight, MapPin, Navigation, Globe, CheckCircle2 } from 'lucide-react';
+import { Trophy, ArrowRight } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import { useEffect, useMemo, useState } from 'react';
 import type { LatLng, PlayerGuess } from '@/types';
+import { playRevealSound } from '@/lib/sounds';
 
 interface ResultMapProps {
   actualLocation: LatLng;
@@ -12,97 +14,105 @@ interface ResultMapProps {
 
 const ResultMap = dynamic<ResultMapProps>(() => import('./ResultMap'), { ssr: false });
 
-export default function CoopResultOverlay() {
-  const { finalGuesses, targetLocation, nextRound, players, me, currentRound, totalRounds } = usePartyStore();
+function useCountUp(target: number, duration = 1000) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const steps = Math.max(20, Math.floor(duration / 16));
+    const tick = () => {
+      frame += 1;
+      setValue(Math.round((target * frame) / steps));
+      if (frame < steps) requestAnimationFrame(tick);
+    };
+    setValue(0);
+    requestAnimationFrame(tick);
+  }, [target, duration]);
+  return value;
+}
 
-  const isHost = players[0]?.id === me?.id;
+export default function CoopResultOverlay() {
+  const { finalGuesses, targetLocation, nextRound, players, me, currentRound, totalRounds, teamScore, hostId } = usePartyStore();
+  const [autoLeft, setAutoLeft] = useState(8);
+  const isHost = hostId === me?.id;
   const isGameOver = currentRound >= totalRounds;
 
-  // Transform finalGuesses for ResultMap
-  // ResultMap expects: { playerGuesses: PlayerGuess[], actualLocation: LatLng }
-  
+  const sorted = useMemo(() => [...finalGuesses].sort((a, b) => b.score - a.score), [finalGuesses]);
+  const totalTeam = useMemo(() => players.reduce((sum, p) => sum + p.score, 0), [players]);
+  const teamScoreCount = useCountUp(teamScore || 0, 950);
+  const totalCount = useCountUp(totalTeam, 1300);
+
+  useEffect(() => {
+    playRevealSound();
+  }, []);
+
+  useEffect(() => {
+    if (!isHost || isGameOver) return;
+    setAutoLeft(8);
+    const timer = setInterval(() => {
+      setAutoLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          nextRound();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isHost, isGameOver, nextRound, currentRound]);
+
   return (
     <div className="absolute inset-0 z-50 flex flex-col bg-slate-950 animate-in fade-in duration-500">
-      {/* Header Info */}
-      <div className="absolute top-0 left-0 right-0 z-10 p-8 bg-linear-to-b from-slate-950 to-transparent flex items-center justify-between pointer-events-none">
+      <div className="absolute inset-0 bg-black/50 animate-fade-in" />
+
+      <div className="absolute top-0 left-0 right-0 z-10 p-8 bg-linear-to-b from-slate-950 to-transparent flex items-center justify-between">
         <div className="flex items-center gap-6">
-          <div className={`p-4 ${isGameOver ? 'bg-amber-500 animate-bounce' : 'bg-blue-600'} rounded-3xl shadow-[0_10px_30px_rgba(37,99,235,0.4)] animate-in slide-in-from-top-4 duration-700`}>
+          <div className={`p-4 ${isGameOver ? 'bg-amber-500 glow-pulse' : 'bg-blue-600'} rounded-3xl`}>
             <Trophy className="w-8 h-8 text-white" />
           </div>
           <div>
-            <h1 className="text-4xl font-black text-white tracking-tight">
-              {isGameOver ? 'EXPEDITION COMPLETE' : `Round ${currentRound} Results`}
-            </h1>
-            <p className="text-sm text-white/40 font-bold uppercase tracking-[0.2em]">
-              {isGameOver ? 'Final investigation summary' : 'Investigation Phase Complete'}
-            </p>
+            <h1 className="text-4xl font-black text-white tracking-tight">{isGameOver ? 'EXPEDITION COMPLETE' : `Round ${currentRound} Reveal`}</h1>
+            <p className="text-sm text-white/40 font-bold uppercase tracking-[0.2em]">Cinematic Debrief</p>
           </div>
         </div>
 
         {isHost && (
-          <button
-            onClick={nextRound}
-            className={`pointer-events-auto flex items-center gap-3 px-8 py-5 ${isGameOver ? 'bg-amber-500' : 'bg-white'} text-slate-950 font-black text-xl rounded-2xl shadow-2xl transition-all hover:scale-105 active:scale-95 group`}
-          >
-            {isGameOver ? 'FINISH EXPEDITION' : 'NEXT ROUND'}
-            <ArrowRight className="w-6 h-6 group-hover:translate-x-1 transition-transform" />
-          </button>
+          <div className="flex flex-col items-end gap-2">
+            <button onClick={nextRound} className={`flex items-center gap-3 px-8 py-5 ${isGameOver ? 'bg-amber-500' : 'bg-white'} text-slate-950 font-black text-xl rounded-2xl`}>
+              {isGameOver ? 'FINISH' : 'NEXT ROUND'} <ArrowRight className="w-6 h-6" />
+            </button>
+            {!isGameOver && (
+              <div className="w-52 h-2 bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full bg-blue-400 transition-all" style={{ width: `${(autoLeft / 8) * 100}%` }} />
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Map Content */}
       <div className="flex-1 relative">
-        {targetLocation && (
-          <ResultMap 
-            actualLocation={targetLocation}
-            playerGuesses={finalGuesses}
-          />
-        )}
+        {targetLocation && <ResultMap actualLocation={targetLocation} playerGuesses={finalGuesses} />}
       </div>
 
-      {/* Leaderboard / Individual Results */}
-      <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-10 w-full max-w-4xl px-6 pointer-events-none">
-        <div className="bg-slate-900/80 backdrop-blur-2xl border border-white/10 rounded-[2.5rem] p-8 shadow-[0_30px_60px_rgba(0,0,0,0.8)] pointer-events-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {finalGuesses.sort((a, b) => b.score - a.score).map((guess, idx) => (
-              <div 
-                key={guess.playerId}
-                className={`relative p-5 rounded-2xl border transition-all ${
-                  idx === 0 ? 'bg-blue-600/20 border-blue-500/30' : 'bg-white/5 border-white/5'
-                }`}
-              >
-                {idx === 0 && (
-                  <div className="absolute -top-3 -right-2 p-1.5 bg-amber-500 rounded-lg shadow-lg">
-                    <CheckCircle2 className="w-3 h-3 text-white" />
-                  </div>
-                )}
-                
-                <div className="flex items-center gap-3 mb-4">
-                   <div className="w-8 h-8 bg-white/10 rounded-lg flex items-center justify-center text-xs font-black text-white">
-                      {guess.playerName[0].toUpperCase()}
-                   </div>
-                   <p className="font-bold text-white text-sm truncate">{guess.playerName}</p>
+      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-10 w-full max-w-5xl px-6">
+        <div className="bg-slate-900/80 border border-white/10 rounded-[2.5rem] p-7">
+          <div className="flex items-center justify-between mb-4 text-white">
+            <div className="text-sm uppercase tracking-widest text-white/50">Round Team Score</div>
+            <div className="text-3xl font-black animate-count-up">{teamScoreCount.toLocaleString()}</div>
+          </div>
+          <div className="flex items-center justify-between mb-6 text-white">
+            <div className="text-sm uppercase tracking-widest text-white/50">Team Total</div>
+            <div className="text-2xl font-black">{totalCount.toLocaleString()}</div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            {sorted.map((guess, idx) => (
+              <div key={guess.playerId} className={`p-4 rounded-2xl border ${idx === 0 ? 'bg-blue-600/20 border-blue-500/40' : 'bg-white/5 border-white/10'}`}>
+                <div className="flex items-center justify-between text-white mb-2">
+                  <div className="font-bold text-sm">{guess.playerName}</div>
+                  <div>{idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '•'}</div>
                 </div>
-
-                <div className="flex items-end justify-between">
-                   <div>
-                      <p className="text-[10px] font-black text-white/30 uppercase tracking-widest mb-1">
-                        {isGameOver ? 'Final Score' : 'Round Score'}
-                      </p>
-                      <p className="text-2xl font-black text-white">
-                        {guess.score.toLocaleString()}
-                      </p>
-                      {!isGameOver && players.find(p => p.id === guess.playerId) && (
-                        <p className="text-[10px] font-bold text-white/20 mt-1 uppercase">
-                          Total: {players.find(p => p.id === guess.playerId)?.score.toLocaleString()}
-                        </p>
-                      )}
-                   </div>
-                   <div className="text-right">
-                      <p className="text-[10px] font-black text-white/30 uppercase tracking-widest mb-1">Distance</p>
-                      <p className="text-sm font-bold text-blue-400">{guess.distanceKm.toFixed(1)} km</p>
-                   </div>
-                </div>
+                <div className="text-white text-xl font-black">{guess.score.toLocaleString()}</div>
+                <div className="text-blue-300 text-xs">{guess.distanceKm.toFixed(1)} km</div>
               </div>
             ))}
           </div>
@@ -111,3 +121,4 @@ export default function CoopResultOverlay() {
     </div>
   );
 }
+

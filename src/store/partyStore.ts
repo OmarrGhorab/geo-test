@@ -1,8 +1,17 @@
-import { create } from 'zustand';
-import { PartyPlayer, Evidence, PartyPhase, PlayerGuess, LatLng, SpawnRegion, TeamMode, GameMode } from '../types';
+﻿import { create } from 'zustand';
+import {
+  PartyPlayer,
+  Evidence,
+  PartyPhase,
+  PlayerGuess,
+  LatLng,
+  TeamMode,
+  GameMode,
+  SuspectedRegion,
+  Difficulty,
+  EvidenceCategory,
+} from '../types';
 import { getSocket } from '../lib/socket';
-import { SPAWN_REGIONS } from '../lib/constants';
-
 
 interface PartyState {
   roomCode: string | null;
@@ -10,75 +19,94 @@ interface PartyState {
   players: PartyPlayer[];
   mode: TeamMode | null;
   maxPlayers: number;
+  hostId: string | null;
   phase: PartyPhase;
   gameMode: GameMode | null;
+  difficulty: Difficulty;
   timerDuration: number;
   timerRemaining: number;
   evidence: Evidence[];
+  regionVotes: Record<string, SuspectedRegion>;
+  lastPing: { playerName: string; timestamp: number } | null;
   currentRound: number;
   totalRounds: number;
   targetLocation: LatLng | null;
   finalGuesses: PlayerGuess[];
-  selectedRegion: SpawnRegion | null;
+  explorationPaths: Record<string, LatLng[]>;
+  sharedGuessLocation: LatLng | null;
+  sharedGuessMovedBy: string | null;
+  teamScore: number;
 
-  
-  // Actions
-  createRoom: (playerName: string, mode?: TeamMode, gameMode?: GameMode) => void;
+  createRoom: (playerName: string, mode?: TeamMode, gameMode?: GameMode, difficulty?: Difficulty) => void;
   joinRoom: (roomCode: string, playerName: string) => void;
   leaveRoom: () => void;
   startMatch: () => void;
   updateStatus: (status: PartyPlayer['status']) => void;
   updateLocation: (imageId: string, location: LatLng) => void;
-  addEvidence: (content: string, tags: string[], type?: 'note' | 'screenshot', image?: string) => void;
+  addEvidence: (content: string, category: EvidenceCategory, type?: 'note' | 'screenshot', image?: string) => void;
+  pinEvidence: (evidenceId: string) => void;
+  reactToEvidence: (evidenceId: string, emoji: string) => void;
+  voteRegion: (region: SuspectedRegion) => void;
+  sendCluePing: () => void;
+  moveSharedGuess: (location: LatLng) => void;
   submitFinalGuess: (location: LatLng) => void;
   nextRound: () => void;
   setPhase: (phase: PartyPhase) => void;
-  setSelectedRegion: (region: SpawnRegion | null) => void;
-
+  setDifficulty: (difficulty: Difficulty) => void;
 }
 
 export const usePartyStore = create<PartyState>((set, get) => {
   const socket = getSocket();
 
-  // Socket Listeners
-  socket.on('room-joined', ({ code, players, me, phase, currentRound, totalRounds, actualLocation, mode, gameMode, timerDuration, maxPlayers, evidence }) => {
-    set({ 
-      roomCode: code, 
-      players, 
-      me, 
-      phase, 
-      currentRound: currentRound || 0, 
+  socket.on('room-joined', ({ code, players, me, phase, currentRound, totalRounds, actualLocation, mode, gameMode, timerDuration, maxPlayers, evidence, regionVotes, difficulty, sharedGuessLocation, sharedGuessMovedBy, hostId }) => {
+    set({
+      roomCode: code,
+      players,
+      me,
+      phase,
+      currentRound: currentRound || 0,
       totalRounds: totalRounds || 5,
       targetLocation: actualLocation || null,
       mode: mode || 'DUO',
       gameMode: gameMode || 'FAST',
+      difficulty: difficulty || 'MEDIUM',
       timerDuration: timerDuration || 0,
       timerRemaining: timerDuration || 0,
       maxPlayers: maxPlayers || 2,
-      evidence: evidence || []
+      hostId: hostId || null,
+      evidence: evidence || [],
+      regionVotes: regionVotes || {},
+      sharedGuessLocation: sharedGuessLocation || null,
+      sharedGuessMovedBy: sharedGuessMovedBy || null,
     });
-    console.log('[Store] Room joined, evidence synced:', (evidence || []).length);
   });
 
   socket.on('players-updated', (players: PartyPlayer[]) => {
     set({ players });
-    const me = players.find(p => p.id === socket.id);
+    const me = players.find((p) => p.id === socket.id);
     if (me) set({ me });
   });
+  socket.on('host-updated', (hostId: string) => set({ hostId }));
 
-  socket.on('match-started', ({ actualLocation, players, currentRound, totalRounds, timerDuration }) => {
-    set({ 
-      phase: 'EXPLORING', 
-      targetLocation: actualLocation, 
+  socket.on('match-started', ({ actualLocation, players, currentRound, totalRounds, timerDuration, difficulty }) => {
+    set({
+      phase: 'EXPLORING',
+      targetLocation: actualLocation,
       players,
       currentRound,
       totalRounds,
+      difficulty: difficulty || 'MEDIUM',
       timerDuration: timerDuration || 0,
       timerRemaining: timerDuration || 0,
-      finalGuesses: [], 
-      evidence: [] 
+      finalGuesses: [],
+      evidence: [],
+      regionVotes: {},
+      explorationPaths: {},
+      sharedGuessLocation: null,
+      sharedGuessMovedBy: null,
+      teamScore: 0,
     });
-    
+
     const me = players.find((p: PartyPlayer) => p.id === socket.id);
     if (me) set({ me });
   });
@@ -91,12 +119,24 @@ export const usePartyStore = create<PartyState>((set, get) => {
     set({ phase: 'GUESSING', timerRemaining: 0 });
   });
 
-  socket.on('evidence-received', (evidence: Evidence[]) => {
-    console.log('[Store] Evidence received:', evidence.length);
-    evidence.forEach(item => {
-      if (item.image) console.log(`[Store] Clue ${item.id} has image, size:`, item.image.length);
-    });
-    set({ evidence });
+  socket.on('evidence-received', (evidence: Evidence[]) => set({ evidence }));
+  socket.on('evidence-pinned', (evidence: Evidence[]) => set({ evidence }));
+  socket.on('evidence-reacted', (evidence: Evidence[]) => set({ evidence }));
+
+  socket.on('region-votes-updated', (regionVotes: Record<string, SuspectedRegion>) => {
+    set({ regionVotes });
+  });
+
+  socket.on('clue-ping-received', (lastPing: { playerName: string; timestamp: number }) => {
+    set({ lastPing });
+  });
+
+  socket.on('shared-guess-moved', ({ location, movedBy }) => {
+    set({ sharedGuessLocation: location, sharedGuessMovedBy: movedBy });
+  });
+
+  socket.on('paths-updated', (explorationPaths: Record<string, LatLng[]>) => {
+    set({ explorationPaths });
   });
 
   socket.on('phase-changed', (data: any) => {
@@ -108,19 +148,27 @@ export const usePartyStore = create<PartyState>((set, get) => {
   });
 
   socket.on('guess-submitted', ({ playerId }: { playerId: string }) => {
-    set(state => ({
-      players: state.players.map(p => 
-        p.id === playerId ? { ...p, status: 'Guessing' as const } : p
-      )
+    set((state) => ({
+      players: state.players.map((p) => (p.id === playerId ? { ...p, status: 'Guessing' as const } : p)),
     }));
   });
 
-  socket.on('guess-results', (results: PlayerGuess[]) => {
-    set({ finalGuesses: results, phase: 'RESULT' });
+  socket.on('guess-results', (payload: any) => {
+    if (Array.isArray(payload)) {
+      set({ finalGuesses: payload, phase: 'RESULT' });
+      return;
+    }
+    set({
+      finalGuesses: payload.results || [],
+      targetLocation: payload.actualLocation || get().targetLocation,
+      explorationPaths: payload.paths || {},
+      sharedGuessLocation: payload.sharedGuessLocation || null,
+      teamScore: payload.teamScore || 0,
+      phase: 'RESULT',
+    });
   });
 
   socket.on('game-over', ({ finalScores }: { finalScores: PlayerGuess[] }) => {
-    console.log('[Store] Game over event received, showing final results');
     set({ finalGuesses: finalScores, phase: 'RESULT' });
   });
 
@@ -134,21 +182,27 @@ export const usePartyStore = create<PartyState>((set, get) => {
     players: [],
     mode: null,
     gameMode: null,
+    difficulty: 'MEDIUM',
     timerDuration: 0,
     timerRemaining: 0,
     maxPlayers: 2,
+    hostId: null,
     phase: 'LOBBY',
     evidence: [],
+    regionVotes: {},
+    lastPing: null,
     currentRound: 1,
     totalRounds: 5,
     targetLocation: null,
     finalGuesses: [],
-    selectedRegion: null,
+    explorationPaths: {},
+    sharedGuessLocation: null,
+    sharedGuessMovedBy: null,
+    teamScore: 0,
 
-
-    createRoom: (playerName, mode = 'DUO', gameMode = 'FAST') => {
+    createRoom: (playerName, mode = 'DUO', gameMode = 'FAST', difficulty = 'MEDIUM') => {
       socket.connect();
-      socket.emit('create-room', { playerName, mode, gameMode });
+      socket.emit('create-room', { playerName, mode, gameMode, difficulty });
     },
 
     joinRoom: (code, playerName) => {
@@ -163,45 +217,46 @@ export const usePartyStore = create<PartyState>((set, get) => {
     },
 
     startMatch: () => {
-      const { selectedRegion } = get();
-      const region = selectedRegion || SPAWN_REGIONS[Math.floor(Math.random() * SPAWN_REGIONS.length)];
-      
-      // Check if force is being used (will be set via event listener in PartyLobby)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const force = (get() as any).forceStart || false;
-      
-      console.log('Starting match with region:', region.name);
-      socket.emit('start-match', { region, force });
+      socket.emit('start-match', {});
     },
 
-    setSelectedRegion: (region) => {
-      set({ selectedRegion: region });
-    },
-
-
-    updateStatus: (status) => {
-      socket.emit('update-status', status);
-    },
+    updateStatus: (status) => socket.emit('update-status', status),
 
     updateLocation: (imageId, location) => {
+      set((state) => {
+        const prev = state.explorationPaths[state.me?.id || ''] || [];
+        const next = state.me?.id ? { ...state.explorationPaths, [state.me.id]: [...prev, location] } : state.explorationPaths;
+        return { explorationPaths: next };
+      });
       socket.emit('update-location', { imageId, location });
     },
 
-    addEvidence: (content, tags, type = 'note', image) => {
-      console.log('[Store] Submitting evidence:', { type, contentLength: content.length, hasImage: !!image });
-      socket.emit('submit-evidence', { type, content, tags, image });
+    addEvidence: (content, category, type = 'note', image) => {
+      socket.emit('submit-evidence', { type, content, category, tags: [category], image });
     },
+
+    pinEvidence: (evidenceId) => socket.emit('pin-evidence', { evidenceId }),
+
+    reactToEvidence: (evidenceId, emoji) => socket.emit('react-evidence', { evidenceId, emoji }),
+
+    voteRegion: (region) => socket.emit('vote-region', { region }),
+
+    sendCluePing: () => socket.emit('clue-ping'),
+
+    moveSharedGuess: (location) => socket.emit('move-shared-guess', { location }),
 
     submitFinalGuess: (location) => {
-      socket.emit('submit-guess', { location });
+      const { me, sharedGuessLocation, hostId } = get();
+      const isHost = hostId === me?.id;
+      if (!isHost) return;
+      socket.emit('submit-guess', { location: sharedGuessLocation || location });
     },
 
-    nextRound: () => {
-      socket.emit('next-round');
-    },
-    
-    setPhase: (newPhase) => {
-      socket.emit('set-phase', newPhase);
-    },
+    nextRound: () => socket.emit('next-round'),
+
+    setPhase: (newPhase) => socket.emit('set-phase', newPhase),
+
+    setDifficulty: (difficulty) => set({ difficulty }),
   };
 });
+

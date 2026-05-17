@@ -2,7 +2,9 @@ export type LatLng = {
   lat: number;
   lng: number;
 };
+
 export type EvidenceCategory = 'Language' | 'Road' | 'Terrain' | 'Architecture' | 'Vegetation' | 'Misc';
+
 export type SuspectedRegion =
   | 'Europe'
   | 'Balkans'
@@ -14,6 +16,7 @@ export type SuspectedRegion =
   | 'Southeast Asia'
   | 'Oceania'
   | 'Sub-Saharan Africa';
+
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
 
 export type GamePhase = 'IDLE' | 'LOADING' | 'EXPLORING' | 'GUESSING' | 'RESULT';
@@ -40,7 +43,7 @@ export interface GameState {
 }
 
 // Multiplayer types
-export type PlayerStatus = 'Exploring' | 'Viewing Evidence' | 'Guessing';
+export type PlayerStatus = 'Exploring' | 'Viewing Evidence' | 'Guessing' | 'Voted';
 
 export type PartyPlayer = {
   id: string;
@@ -49,6 +52,8 @@ export type PartyPlayer = {
   imageId: string | null;
   spawnLocation: LatLng | null;
   score: number;
+  suspectedRegion: string | null;
+  cursorLocation?: LatLng;
 };
 
 export type Evidence = {
@@ -58,10 +63,9 @@ export type Evidence = {
   type: 'note' | 'screenshot';
   content: string;
   image?: string;
-  tags: string[];
   category: EvidenceCategory;
   pinned: boolean;
-  reactions: Record<string, string[]>;
+  reactions: Record<string, string[]>; // emoji -> array of player names
   timestamp: number;
 };
 
@@ -90,19 +94,13 @@ export type TeamModeConfig = {
 };
 
 export const TEAM_MODE_CONFIG: Record<TeamMode, TeamModeConfig> = {
-  SOLO: { label: 'SOLO', maxPlayers: 1, icon: '🧑' },
+  SOLO: { label: 'SOLO', maxPlayers: 1, icon: '👤' },
   DUO: { label: 'DUO', maxPlayers: 2, icon: '👥' },
   TRIO: { label: 'TRIO', maxPlayers: 3, icon: '👥' },
   SQUAD: { label: 'SQUAD', maxPlayers: 4, icon: '👥' },
 };
 
 export type GameMode = 'FAST' | 'NORMAL';
-export type DifficultyConfig = { label: string; description: string };
-export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
-  EASY: { label: 'Easy', description: 'Famous cities with dense clues' },
-  MEDIUM: { label: 'Medium', description: 'Mixed areas and clue quality' },
-  HARD: { label: 'Hard', description: 'Rural offsets and fewer clear clues' },
-};
 
 export type GameModeConfig = {
   label: string;
@@ -120,6 +118,26 @@ export const GAME_MODE_CONFIG: Record<GameMode, GameModeConfig> = {
     label: 'NORMAL', 
     icon: '🔍', 
     description: 'No timer, relaxed investigation' 
+  }
+};
+
+export type DifficultyConfig = {
+  label: string;
+  description: string;
+};
+
+export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
+  EASY: {
+    label: 'Easy',
+    description: 'Famous cities with dense clues'
+  },
+  MEDIUM: {
+    label: 'Medium',
+    description: 'Mixed areas and clue quality'
+  },
+  HARD: {
+    label: 'Hard',
+    description: 'Rural offsets and fewer clear clues'
   }
 };
 
