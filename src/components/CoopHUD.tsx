@@ -59,8 +59,8 @@ export default function CoopHUD() {
   }, [lastPing]);
 
   useEffect(() => {
-    const handleSnapshotReady = (e: any) => {
-      const dataUrl = e.detail;
+    const handleSnapshotReady = (e: Event) => {
+      const dataUrl = (e as CustomEvent<string>).detail;
       setScreenshot(dataUrl);
       setNoteContent((prev) => prev || 'Visual Evidence');
     };
@@ -69,6 +69,27 @@ export default function CoopHUD() {
   }, []);
 
   const takeScreenshot = () => window.dispatchEvent(new CustomEvent('mapillary-request-snapshot'));
+
+  const handlePasteScreenshot = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    const imageItem = Array.from(items).find((item) => item.type.startsWith('image/'));
+    if (!imageItem) return;
+
+    const file = imageItem.getAsFile();
+    if (!file) return;
+
+    e.preventDefault();
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : null;
+      if (!result) return;
+      setScreenshot(result);
+      setNoteContent((prev) => prev || 'Visual Evidence');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleAddEvidence = (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,7 +163,13 @@ export default function CoopHUD() {
             </h2>
             <form onSubmit={handleAddEvidence} className="space-y-4">
               {screenshot && <img src={screenshot} alt="Evidence" className="w-full rounded-xl border border-white/10 aspect-video object-cover" />}
-              <textarea value={noteContent} onChange={(e) => setNoteContent(e.target.value)} placeholder="Describe this clue" className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white min-h-[90px]" />
+              <textarea
+                value={noteContent}
+                onChange={(e) => setNoteContent(e.target.value)}
+                onPaste={handlePasteScreenshot}
+                placeholder="Describe this clue (or Ctrl+V an image)"
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white min-h-[90px]"
+              />
               <div className="flex flex-wrap gap-2">
                 {CATEGORIES.map((c) => (
                   <button key={c} type="button" onClick={() => setCategory(c)} className={`px-3 py-1 rounded-full text-xs border ${category === c ? 'border-blue-400 bg-blue-500/20 text-blue-200' : 'border-white/20 text-white/70'}`}>{c}</button>

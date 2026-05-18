@@ -4,6 +4,7 @@ import { usePartyStore } from '@/store/partyStore';
 import { Trophy, ArrowRight } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { LatLng, PlayerGuess } from '@/types';
 import { playRevealSound } from '@/lib/sounds';
 
@@ -24,14 +25,14 @@ function useCountUp(target: number, duration = 1000) {
       setValue(Math.round((target * frame) / steps));
       if (frame < steps) requestAnimationFrame(tick);
     };
-    setValue(0);
     requestAnimationFrame(tick);
   }, [target, duration]);
   return value;
 }
 
 export default function CoopResultOverlay() {
-  const { finalGuesses, targetLocation, nextRound, players, me, currentRound, totalRounds, teamScore, hostId } = usePartyStore();
+  const { finalGuesses, targetLocation, nextRound, players, me, currentRound, totalRounds, teamScore, hostId, leaveRoom } = usePartyStore();
+  const router = useRouter();
   const [autoLeft, setAutoLeft] = useState(8);
   const isHost = hostId === me?.id;
   const isGameOver = currentRound >= totalRounds;
@@ -47,7 +48,7 @@ export default function CoopResultOverlay() {
 
   useEffect(() => {
     if (!isHost || isGameOver) return;
-    setAutoLeft(8);
+    const resetTimer = setTimeout(() => setAutoLeft(8), 0);
     const timer = setInterval(() => {
       setAutoLeft((prev) => {
         if (prev <= 1) {
@@ -58,7 +59,10 @@ export default function CoopResultOverlay() {
         return prev - 1;
       });
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(resetTimer);
+      clearInterval(timer);
+    };
   }, [isHost, isGameOver, nextRound, currentRound]);
 
   return (
@@ -78,9 +82,29 @@ export default function CoopResultOverlay() {
 
         {isHost && (
           <div className="flex flex-col items-end gap-2">
-            <button onClick={nextRound} className={`flex items-center gap-3 px-8 py-5 ${isGameOver ? 'bg-amber-500' : 'bg-white'} text-slate-950 font-black text-xl rounded-2xl`}>
-              {isGameOver ? 'FINISH' : 'NEXT ROUND'} <ArrowRight className="w-6 h-6" />
-            </button>
+            {!isGameOver ? (
+              <button onClick={nextRound} className="flex items-center gap-3 px-8 py-5 bg-white text-slate-950 font-black text-xl rounded-2xl">
+                NEXT ROUND <ArrowRight className="w-6 h-6" />
+              </button>
+            ) : (
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={nextRound}
+                  className="flex items-center gap-3 px-8 py-5 bg-amber-500 text-slate-950 font-black text-xl rounded-2xl"
+                >
+                  PLAY AGAIN
+                </button>
+                <button
+                  onClick={() => {
+                    leaveRoom();
+                    router.push('/');
+                  }}
+                  className="flex items-center gap-3 px-6 py-5 bg-white/15 text-white font-black text-lg rounded-2xl border border-white/20"
+                >
+                  BACK TO LOBBY
+                </button>
+              </div>
+            )}
             {!isGameOver && (
               <div className="w-52 h-2 bg-white/10 rounded-full overflow-hidden">
                 <div className="h-full bg-blue-400 transition-all" style={{ width: `${(autoLeft / 8) * 100}%` }} />

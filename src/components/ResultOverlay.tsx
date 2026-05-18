@@ -5,15 +5,18 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { useGameStore } from '../store/gameStore';
 import { Trophy, ArrowRight, MapPin } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
 mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || '';
 
 export default function ResultOverlay() {
+  const router = useRouter();
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   
-  const { actualLocation, guessLocation, distanceKm, scores, nextRound } = useGameStore();
+  const { actualLocation, guessLocation, distanceKm, scores, nextRound, totalRounds, startGame } = useGameStore();
   const currentScore = scores[scores.length - 1];
+  const isGameOver = scores.length >= totalRounds;
 
   useEffect(() => {
     if (!mapContainer.current || !actualLocation || !guessLocation || mapRef.current) return;
@@ -123,12 +126,26 @@ export default function ResultOverlay() {
             </div>
 
             <button
-              onClick={nextRound}
+              onClick={() => {
+                if (isGameOver) {
+                  startGame();
+                  return;
+                }
+                nextRound();
+              }}
               className="w-full py-4 bg-white text-slate-950 font-black rounded-xl hover:bg-slate-200 transition-all flex items-center justify-center gap-2 group"
             >
-              NEXT ROUND
+              {isGameOver ? 'PLAY AGAIN' : 'NEXT ROUND'}
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </button>
+            {isGameOver && (
+              <button
+                onClick={() => router.push('/')}
+                className="mt-3 w-full py-3 bg-white/10 text-white font-bold rounded-xl border border-white/15 hover:bg-white/15 transition-all"
+              >
+                BACK TO LOBBY
+              </button>
+            )}
           </div>
         </div>
       </div>
